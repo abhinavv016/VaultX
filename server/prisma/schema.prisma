@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SharePermission {
+  VIEWER
+  EDITOR
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  clerkId      String   @unique @map("clerk_id")
+  email        String   @unique
+  name         String?
+  profileImage String?  @map("profile_image")
+  storageUsed  BigInt   @default(0) @map("storage_used")
+  storageLimit BigInt   @default(5368709120) @map("storage_limit") // 5 GiB in bytes
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  folders           Folder[]
+  files             File[]
+  filesSharedBy     FileShare[]   @relation("FileSharedBy")
+  filesSharedWith   FileShare[]   @relation("FileSharedWith")
+  foldersSharedBy   FolderShare[] @relation("FolderSharedBy")
+  foldersSharedWith FolderShare[] @relation("FolderSharedWith")
+
+  @@index([clerkId])
+  @@index([email])
+  @@map("users")
+}
+
+model Folder {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  ownerId        String   @map("owner_id") @db.Uuid
+  parentFolderId String?  @map("parent_folder_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  parentFolder Folder?       @relation("FolderHierarchy", fields: [parentFolderId], references: [id], onDelete: Cascade)
+  subfolders   Folder[]      @relation("FolderHierarchy")
+  files        File[]
+  shares       FolderShare[]
+
+  @@unique([ownerId, parentFolderId, name])
+  @@index([ownerId])
+  @@index([parentFolderId])
+  @@map("folders")
+}
+
+model File {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  originalName String   @map("original_name")
+  mimeType     String   @map("mime_type")
+  size         BigInt
+  s3Key           String   @unique @map("s3_key")
+  s3Bucket        String   @map("s3_bucket")
+  storageProvider String   @default("tigris") @map("storage_provider")
+  ownerId         String   @map("owner_id") @db.Uuid
+  folderId     String?  @map("folder_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  owner  User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  folder Folder?     @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  shares FileShare[]
+
+  @@unique([ownerId, folderId, name])
+  @@index([ownerId])
+  @@index([folderId])
+  @@index([mimeType])
+  @@map("files")
+}
+
+model FileShare {
+  id           String          @id @default(uuid()) @db.Uuid
+  fileId       String          @map("file_id") @db.Uuid
+  sharedById   String          @map("shared_by_id") @db.Uuid
+  sharedWithId String          @map("shared_with_id") @db.Uuid
+  permission   SharePermission @default(VIEWER)
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  file       File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  sharedBy   User @relation("FileSharedBy", fields: [sharedById], references: [id], onDelete: Cascade)
+  sharedWith User @relation("FileSharedWith", fields: [sharedWithId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, sharedWithId])
+  @@index([fileId])
+  @@index([sharedById])
+  @@index([sharedWithId])
+  @@map("file_shares")
+}
+
+model FolderShare {
+  id           String          @id @default(uuid()) @db.Uuid
+  folderId     String          @map("folder_id") @db.Uuid
+  sharedById   String          @map("shared_by_id") @db.Uuid
+  sharedWithId String          @map("shared_with_id") @db.Uuid
+  permission   SharePermission @default(VIEWER)
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  folder     Folder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  sharedBy   User   @relation("FolderSharedBy", fields: [sharedById], references: [id], onDelete: Cascade)
+  sharedWith User   @relation("FolderSharedWith", fields: [sharedWithId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, sharedWithId])
+  @@index([folderId])
+  @@index([sharedById])
+  @@index([sharedWithId])
+  @@map("folder_shares")
+}
