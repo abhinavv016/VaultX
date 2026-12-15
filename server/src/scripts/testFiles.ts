@@ -20,6 +20,7 @@ import type { ApiResponse } from '../types/api.types.js';
 import type { ClerkUserProfile, SerializedUserProfile } from '../types/auth.types.js';
 import type {
   DownloadUrlResponse,
+  PaginatedFilesResponse,
   SerializedFileMetadata,
   UploadUrlResponse,
 } from '../types/file.types.js';
@@ -335,12 +336,15 @@ const runFileTests = async (): Promise<void> => {
       contentType: 'application/pdf',
     });
 
+    const checksum = crypto.createHash('sha256').update(payloadBytes).digest('hex');
+
     const completeRes = await fetch(`${baseUrl}/files/complete-upload`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         objectKey: uploadUrlBody.data.objectKey,
         originalName: 'report.pdf',
+        checksum,
       }),
     });
     assert.equal(completeRes.status, 201);
@@ -348,6 +352,7 @@ const runFileTests = async (): Promise<void> => {
     assert.equal(completeBody.data.size, String(payloadBytes.length));
     assert.equal(completeBody.data.mimeType, 'application/pdf');
     assert.equal(completeBody.data.storageProvider, 'tigris');
+    assert.equal(completeBody.data.checksum, checksum);
 
     const dbUserAfterUpload = await prisma.user.findUniqueOrThrow({ where: { id: userA.id } });
     assert.equal(dbUserAfterUpload.storageUsed, BigInt(payloadBytes.length));
@@ -379,13 +384,103 @@ const runFileTests = async (): Promise<void> => {
     });
     assert.equal(unsharedMeta.status, 403);
 
-    const ownerMeta = await fetch(`${baseUrl}/files/${fileId}/metadata`, {
+    const ownerMeta = await fetch(`${baseUrl}/files/${fileId}`, {
       headers: { Authorization: `Bearer ${tokenA}` },
     });
     assert.equal(ownerMeta.status, 200);
     const ownerMetaBody = (await ownerMeta.json()) as ApiResponse<SerializedFileMetadata>;
     assert.equal(ownerMetaBody.data.id, fileId);
     assert.equal(ownerMetaBody.data.storageProvider, 'tigris');
+    assert.equal(ownerMetaBody.data.checksum, checksum);
+
+    // Upload a second file to verify paginated listing, sorting, and per-user isolation.
+    const secondUrlRes = await fetch(`${baseUrl}/files/upload-url`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originalName: 'avatar.png',
+        size: 10,
+        mimeType: 'image/png',
+      }),
+    });
+    assert.equal(secondUrlRes.status, 200);
+    const secondUrlBody = (await secondUrlRes.json()) as ApiResponse<UploadUrlResponse>;
+    await storageService.uploadObject({
+      key: secondUrlBody.data.objectKey,
+      body: Buffer.from('0123456789'),
+      contentType: 'image/png',
+    });
+    const secondCompleteRes = await fetch(`${baseUrl}/files/complete-upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        objectKey: secondUrlBody.data.objectKey,
+        originalName: 'avatar.png',
+      }),
+    });
+    assert.equal(secondCompleteRes.status, 201);
+    const secondFileId = ((await secondCompleteRes.json()) as ApiResponse<SerializedFileMetadata>)
+      .data.id;
+
+    // Paginated listing (limit=1, page=1 and page=2).
+    const page1Res = await fetch(`${baseUrl}/files?page=1&limit=1&sortBy=name&sortOrder=asc`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    assert.equal(page1Res.status, 200);
+    const page1Body = (await page1Res.json()) as ApiResponse<PaginatedFilesResponse>;
+    assert.equal(page1Body.data.files.length, 1);
+    assert.equal(page1Body.data.files[0]?.name, 'avatar.png');
+    assert.equal(page1Body.data.pagination.totalItems, 2);
+    assert.equal(page1Body.data.pagination.totalPages, 2);
+    assert.equal(page1Body.data.pagination.hasNextPage, true);
+
+    const page2Res = await fetch(`${baseUrl}/files?page=2&limit=1&sortBy=name&sortOrder=asc`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    assert.equal(page2Res.status, 200);
+    const page2Body = (await page2Res.json()) as ApiResponse<PaginatedFilesResponse>;
+    assert.equal(page2Body.data.files[0]?.name, 'report.pdf');
+    assert.equal(page2Body.data.pagination.hasNextPage, false);
+
+    // User B sees 0 owned files.
+    const userBListRes = await fetch(`${baseUrl}/files`, {
+      headers: { Authorization: `Bearer ${tokenB}` },
+    });
+    assert.equal(userBListRes.status, 200);
+    const userBListBody = (await userBListRes.json()) as ApiResponse<PaginatedFilesResponse>;
+    assert.equal(userBListBody.data.files.length, 0);
+
+    // Rename file (User B forbidden; User A conflict rejected; User A valid rename succeeds).
+    const crossRenameRes = await fetch(`${baseUrl}/files/${fileId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenB}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'hacked.pdf' }),
+    });
+    assert.equal(crossRenameRes.status, 403);
+
+    const conflictRenameRes = await fetch(`${baseUrl}/files/${fileId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'avatar.png' }),
+    });
+    assert.equal(conflictRenameRes.status, 409);
+
+    const renameRes = await fetch(`${baseUrl}/files/${fileId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'q4-report.pdf' }),
+    });
+    assert.equal(renameRes.status, 200);
+    const renameBody = (await renameRes.json()) as ApiResponse<SerializedFileMetadata>;
+    assert.equal(renameBody.data.name, 'q4-report.pdf');
+    assert.equal(renameBody.data.originalName, 'report.pdf');
+
+    // Delete second file so User A storageUsed returns to payloadBytes.length before delete rollback test.
+    const deleteSecondRes = await fetch(`${baseUrl}/files/${secondFileId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    assert.equal(deleteSecondRes.status, 200);
 
     await shareFileWithUser(fileId, userA.id, userB.id, SharePermission.VIEWER);
 

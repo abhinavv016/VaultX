@@ -4,12 +4,15 @@ import {
   createPresignedDownloadUrl,
   deleteFileAndObject,
   getFileMetadataById,
+  listUserFiles,
+  renameUserFile,
   requestPresignedUploadUrl,
 } from '../services/file.service.js';
 import type { TigrisStorageService } from '../services/tigris.service.js';
 import type { ApiResponse } from '../types/api.types.js';
 import type {
   DownloadUrlResponse,
+  PaginatedFilesResponse,
   SerializedFileMetadata,
   UploadUrlResponse,
 } from '../types/file.types.js';
@@ -18,6 +21,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { assertValidUuid } from '../validators/common.validator.js';
 import {
   validateCompleteUploadRequest,
+  validateListFilesQuery,
+  validateRenameFileRequest,
   validateUploadUrlRequest,
 } from '../validators/file.validator.js';
 
@@ -80,6 +85,43 @@ export const createFileController = (storage?: TigrisStorageService) => ({
       success: true,
       message: 'File metadata retrieved successfully',
       data: metadata,
+      timestamp: new Date().toISOString(),
+    };
+
+    res.status(200).json(response);
+  }),
+
+  listFiles: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.authUser) {
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+    }
+
+    const query = validateListFilesQuery(req.query as Record<string, unknown>);
+    const result = await listUserFiles(req.authUser.id, query);
+
+    const response: ApiResponse<PaginatedFilesResponse> = {
+      success: true,
+      message: 'Files retrieved successfully',
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+
+    res.status(200).json(response);
+  }),
+
+  renameFile: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.authUser) {
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+    }
+
+    const fileId = assertValidUuid(req.params.fileId, 'fileId');
+    const { name } = validateRenameFileRequest(req.body);
+    const updated = await renameUserFile(fileId, req.authUser.id, name);
+
+    const response: ApiResponse<SerializedFileMetadata> = {
+      success: true,
+      message: 'File renamed successfully',
+      data: updated,
       timestamp: new Date().toISOString(),
     };
 

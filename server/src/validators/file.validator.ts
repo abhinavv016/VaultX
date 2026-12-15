@@ -1,10 +1,20 @@
-import type { CompleteUploadRequestInput, UploadUrlRequestInput } from '../types/file.types.js';
+import type {
+  CompleteUploadRequestInput,
+  FileSortField,
+  ListFilesQueryInput,
+  RenameFileRequestInput,
+  SortOrder,
+  UploadUrlRequestInput,
+} from '../types/file.types.js';
 import { AppError } from '../utils/AppError.js';
 import { assertAllowedBodyKeys, assertValidUuid } from './common.validator.js';
 
 export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100 MiB
+export const DEFAULT_PAGE_LIMIT = 20;
+export const MAX_PAGE_LIMIT = 100;
 
 const MIME_TYPE_REGEX = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i;
+const CHECKSUM_REGEX = /^([a-f0-9]{64}|[A-Za-z0-9+/=]{16,128})$/i;
 
 const hasControlChars = (value: string): boolean => {
   for (let i = 0; i < value.length; i += 1) {
@@ -95,8 +105,22 @@ export const validateUploadUrlRequest = (body: unknown): UploadUrlRequestInput =
   };
 };
 
+const validateOptionalChecksum = (rawChecksum: unknown): string | null => {
+  if (rawChecksum === undefined || rawChecksum === null || rawChecksum === '') {
+    return null;
+  }
+  if (typeof rawChecksum !== 'string' || !CHECKSUM_REGEX.test(rawChecksum.trim())) {
+    throw new AppError(
+      'checksum must be a valid SHA-256 hex digest or base64 hash',
+      400,
+      'INVALID_CHECKSUM',
+    );
+  }
+  return rawChecksum.trim().toLowerCase();
+};
+
 export const validateCompleteUploadRequest = (body: unknown): CompleteUploadRequestInput => {
-  const record = assertAllowedBodyKeys(body, ['objectKey', 'originalName', 'folderId']);
+  const record = assertAllowedBodyKeys(body, ['objectKey', 'originalName', 'folderId', 'checksum']);
 
   if (typeof record.objectKey !== 'string' || record.objectKey.trim().length === 0) {
     throw new AppError('objectKey is required', 400, 'INVALID_OBJECT_KEY');
@@ -116,6 +140,95 @@ export const validateCompleteUploadRequest = (body: unknown): CompleteUploadRequ
     objectKey,
     originalName: sanitizeOriginalFileName(record.originalName),
     folderId: validateOptionalFolderId(record.folderId),
+    checksum: validateOptionalChecksum(record.checksum),
+  };
+};
+
+export const validateRenameFileRequest = (body: unknown): RenameFileRequestInput => {
+  const record = assertAllowedBodyKeys(body, ['name']);
+  return {
+    name: sanitizeOriginalFileName(record.name),
+  };
+};
+
+const parsePositiveIntQuery = (
+  raw: unknown,
+  fallback: number,
+  field: string,
+  max?: number,
+): number => {
+  if (raw === undefined || raw === '') {
+    return fallback;
+  }
+  const str = typeof raw === 'string' ? raw : String(raw);
+  const parsed = Number.parseInt(str, 10);
+  if (!Number.isInteger(parsed) || parsed < 1 || String(parsed) !== str.trim()) {
+    throw new AppError(`${field} must be a positive integer`, 400, 'INVALID_QUERY_PARAM');
+  }
+  if (max !== undefined && parsed > max) {
+    throw new AppError(`${field} cannot exceed ${max}`, 400, 'INVALID_QUERY_PARAM');
+  }
+  return parsed;
+};
+
+export const validateListFilesQuery = (query: Record<string, unknown>): ListFilesQueryInput => {
+  const page = parsePositiveIntQuery(query.page, 1, 'page');
+  const limit = parsePositiveIntQuery(query.limit, DEFAULT_PAGE_LIMIT, 'limit', MAX_PAGE_LIMIT);
+
+  let folderId: string | null | undefined = undefined;
+  if (query.folderId !== undefined && query.folderId !== '') {
+    if (query.folderId === 'root' || query.folderId === 'null') {
+      folderId = null;
+    } else {
+      folderId = assertValidUuid(query.folderId, 'folderId');
+    }
+  }
+
+  let search: string | undefined = undefined;
+  if (query.search !== undefined && query.search !== '') {
+    if (typeof query.search !== 'string') {
+      throw new AppError('search must be a string', 400, 'INVALID_QUERY_PARAM');
+    }
+    const trimmed = query.search.trim();
+    if (trimmed.length > 100) {
+      throw new AppError('search cannot exceed 100 characters', 400, 'INVALID_QUERY_PARAM');
+    }
+    if (trimmed.length > 0) {
+      search = trimmed;
+    }
+  }
+
+  const allowedSortFields: readonly FileSortField[] = ['createdAt', 'name', 'size'];
+  let sortBy: FileSortField = 'createdAt';
+  if (query.sortBy !== undefined && query.sortBy !== '') {
+    if (
+      typeof query.sortBy !== 'string' ||
+      !allowedSortFields.includes(query.sortBy as FileSortField)
+    ) {
+      throw new AppError(
+        `sortBy must be one of: ${allowedSortFields.join(', ')}`,
+        400,
+        'INVALID_QUERY_PARAM',
+      );
+    }
+    sortBy = query.sortBy as FileSortField;
+  }
+
+  let sortOrder: SortOrder = 'desc';
+  if (query.sortOrder !== undefined && query.sortOrder !== '') {
+    if (query.sortOrder !== 'asc' && query.sortOrder !== 'desc') {
+      throw new AppError('sortOrder must be either "asc" or "desc"', 400, 'INVALID_QUERY_PARAM');
+    }
+    sortOrder = query.sortOrder;
+  }
+
+  return {
+    page,
+    limit,
+    ...(folderId !== undefined ? { folderId } : {}),
+    ...(search !== undefined ? { search } : {}),
+    sortBy,
+    sortOrder,
   };
 };
 

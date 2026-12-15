@@ -19,6 +19,32 @@ export interface CompleteUploadRequestInput {
   objectKey: string;
   originalName: string;
   folderId: string | null;
+  checksum: string | null;
+}
+
+export interface RenameFileRequestInput {
+  name: string;
+}
+
+export type FileSortField = 'createdAt' | 'name' | 'size';
+export type SortOrder = 'asc' | 'desc';
+
+export interface ListFilesQueryInput {
+  page: number;
+  limit: number;
+  folderId?: string | null;
+  search?: string;
+  sortBy: FileSortField;
+  sortOrder: SortOrder;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
 }
 
 export interface DownloadUrlResponse {
@@ -37,11 +63,17 @@ export interface SerializedFileMetadata {
   bucket: string;
   mimeType: string;
   size: string;
+  checksum: string | null;
   ownerId: string;
   folderId: string | null;
   storageProvider: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PaginatedFilesResponse {
+  files: SerializedFileMetadata[];
+  pagination: PaginationMeta;
 }
 
 export interface TigrisObjectMetadata {

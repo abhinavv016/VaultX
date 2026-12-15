@@ -19,6 +19,7 @@ export interface CreateFileInput {
   size: bigint;
   s3Key: string;
   s3Bucket: string;
+  checksum?: string | null;
 }
 
 export interface CreateFolderInput {
@@ -185,6 +186,7 @@ export const createFileWithQuotaCheck = async (input: CreateFileInput): Promise<
           size: input.size,
           s3Key: input.s3Key,
           s3Bucket: input.s3Bucket,
+          checksum: input.checksum ?? null,
           ownerId: input.ownerId,
           folderId: input.folderId ?? null,
         },

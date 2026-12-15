@@ -35,3 +35,84 @@ export interface UserProfile {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface FileMetadata {
+  id: string;
+  name: string;
+  originalName: string;
+  objectKey: string;
+  bucket: string;
+  mimeType: string;
+  size: string;
+  checksum: string | null;
+  ownerId: string;
+  folderId: string | null;
+  storageProvider: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface PaginatedFilesResponse {
+  files: FileMetadata[];
+  pagination: PaginationMeta;
+}
+
+export interface UploadUrlResponse {
+  uploadUrl: string;
+  objectKey: string;
+  expiresInSeconds: number;
+  requiredHeaders: {
+    'Content-Type': string;
+    'Content-Length': string;
+  };
+}
+
+export interface DownloadUrlResponse {
+  downloadUrl: string;
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  expiresInSeconds: number;
+}
+
+export type FileSortField = 'createdAt' | 'name' | 'size';
+export type SortOrder = 'asc' | 'desc';
+
+export interface ListFilesParams {
+  page?: number;
+  limit?: number;
+  folderId?: string | null;
+  search?: string;
+  sortBy?: FileSortField;
+  sortOrder?: SortOrder;
+}
+
+export type UploadItemStatus =
+  'queued' | 'uploading' | 'verifying' | 'completed' | 'error' | 'cancelled';
+
+export interface UploadQueueItem {
+  localId: string;
+  file: File;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  progress: number;
+  status: UploadItemStatus;
+  errorMessage?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  title: string;
+  message: string;
+}

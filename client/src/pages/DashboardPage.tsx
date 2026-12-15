@@ -1,13 +1,64 @@
 import { useUser } from '@clerk/react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FileList } from '@/components/FileList';
+import { FileUploader } from '@/components/FileUploader';
+import { NotificationStack } from '@/components/NotificationStack';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useCurrentUser, useSyncCurrentUser } from '@/hooks/useCurrentUser';
+import {
+  useDeleteFile,
+  useDownloadFile,
+  useFileUploads,
+  useFiles,
+  useRenameFile,
+} from '@/hooks/useFiles';
+import type { AppNotification, FileSortField, SortOrder } from '@/types/api';
 import { formatBytes } from '@/utils/formatters';
 
 export const DashboardPage = () => {
   const { user: clerkUser } = useUser();
   const { data: dbUser, isLoading, isError, error } = useCurrentUser();
   const syncMutation = useSyncCurrentUser();
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<FileSortField>('createdAt');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const notify = useCallback((payload: Omit<AppNotification, 'id'>) => {
+    const id = crypto.randomUUID();
+    setNotifications((prev) => [{ ...payload, id }, ...prev].slice(0, 4));
+    window.setTimeout(() => {
+      setNotifications((prev) => prev.filter((item) => item.id !== id));
+    }, 5000);
+  }, []);
+
+  const storageRemainingBytes = dbUser
+    ? BigInt(dbUser.storageLimit) - BigInt(dbUser.storageUsed)
+    : undefined;
+
+  const { queue, enqueueFiles, cancelUpload, retryUpload, clearFinished } = useFileUploads({
+    storageRemainingBytes,
+    onNotify: notify,
+  });
+
+  const filesQuery = useFiles({
+    page,
+    limit: 10,
+    search: search.trim() || undefined,
+    sortBy,
+    sortOrder,
+  });
+
+  const renameMutation = useRenameFile(notify);
+  const deleteMutation = useDeleteFile(notify);
+  const downloadMutation = useDownloadFile(notify);
 
   const displayName =
     dbUser?.name ?? clerkUser?.fullName ?? clerkUser?.primaryEmailAddress?.emailAddress ?? 'User';
@@ -21,7 +72,7 @@ export const DashboardPage = () => {
           </p>
           <h1 className="mt-1 text-2xl font-bold text-white">Welcome back, {displayName}</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Authenticated via Clerk and synchronized with VaultX PostgreSQL storage metadata.
+            Authenticated via Clerk and synchronized with VaultX PostgreSQL &amp; Tigris storage.
           </p>
         </div>
 
@@ -48,6 +99,8 @@ export const DashboardPage = () => {
           </Link>
         </div>
       </section>
+
+      <NotificationStack notifications={notifications} onDismiss={dismissNotification} />
 
       {isError && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-4 text-sm text-rose-200">
@@ -93,11 +146,53 @@ export const DashboardPage = () => {
               {formatBytes(dbUser.storageUsed)} of {formatBytes(dbUser.storageLimit)} allocated
             </p>
             <p className="mt-2 text-xs text-slate-500">
-              File uploads and folder management APIs will be enabled in the next phase.
+              Direct Tigris object storage uploads and presigned downloads are active.
             </p>
           </section>
         </div>
       )}
+
+      <FileUploader
+        queue={queue}
+        onSelectFiles={enqueueFiles}
+        onCancelUpload={cancelUpload}
+        onRetryUpload={retryUpload}
+        onClearFinished={clearFinished}
+      />
+
+      <FileList
+        files={filesQuery.data?.files ?? []}
+        pagination={filesQuery.data?.pagination}
+        isLoading={filesQuery.isLoading}
+        isFetching={filesQuery.isFetching}
+        isError={filesQuery.isError}
+        errorMessage={filesQuery.error?.message}
+        search={search}
+        sortBy={sortBy}
+        sortOrder={sortOrder}
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+        onSortByChange={(field) => {
+          setSortBy(field);
+          setPage(1);
+        }}
+        onToggleSortOrder={() => {
+          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+          setPage(1);
+        }}
+        onPageChange={setPage}
+        onRefresh={() => void filesQuery.refetch()}
+        onDownload={(file) => downloadMutation.mutate({ fileId: file.id, fileName: file.name })}
+        onRename={(fileId, name) => renameMutation.mutateAsync({ fileId, name })}
+        onDelete={(file) => deleteMutation.mutate({ fileId: file.id, fileName: file.name })}
+        downloadingFileId={
+          downloadMutation.isPending ? downloadMutation.variables?.fileId : undefined
+        }
+        deletingFileId={deleteMutation.isPending ? deleteMutation.variables?.fileId : undefined}
+        isRenaming={renameMutation.isPending}
+      />
     </div>
   );
 };

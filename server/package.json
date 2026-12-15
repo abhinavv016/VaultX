@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "prisma generate && tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "lint": "eslint .",
@@ -20,7 +20,8 @@
     "db:test": "tsx src/scripts/testDatabase.ts",
     "auth:test": "tsx src/scripts/testAuth.ts",
     "files:test": "tsx src/scripts/testFiles.ts",
-    "storage:check": "tsx src/scripts/checkStorage.ts"
+    "storage:check": "tsx src/scripts/checkStorage.ts",
+    "storage:cors": "tsx src/scripts/configureStorageCors.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1188.0",

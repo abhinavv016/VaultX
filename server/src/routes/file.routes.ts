@@ -22,9 +22,16 @@ export const createFileRouter = (options: CreateFileRouterOptions = {}): Router 
         })
       : requireAuthUser;
 
+  fileRouter.get('/', authMiddleware, controller.listFiles);
   fileRouter.post('/upload-url', authMiddleware, controller.getUploadUrl);
   fileRouter.post('/complete-upload', authMiddleware, controller.completeUpload);
 
+  fileRouter.get(
+    '/:fileId',
+    authMiddleware,
+    requireResourceAccess('file', 'VIEWER', 'fileId'),
+    controller.getMetadata,
+  );
   fileRouter.get(
     '/:fileId/download-url',
     authMiddleware,
@@ -36,6 +43,18 @@ export const createFileRouter = (options: CreateFileRouterOptions = {}): Router 
     authMiddleware,
     requireResourceAccess('file', 'VIEWER', 'fileId'),
     controller.getMetadata,
+  );
+  fileRouter.patch(
+    '/:fileId',
+    authMiddleware,
+    requireResourceAccess('file', 'OWNER', 'fileId'),
+    controller.renameFile,
+  );
+  fileRouter.patch(
+    '/:fileId/rename',
+    authMiddleware,
+    requireResourceAccess('file', 'OWNER', 'fileId'),
+    controller.renameFile,
   );
   fileRouter.delete(
     '/:fileId',

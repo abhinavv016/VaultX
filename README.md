@@ -2,7 +2,7 @@
 
 VaultX is a production-oriented cloud file storage platform (inspired by Google Drive and Dropbox) built with a decoupled TypeScript frontend and backend architecture.
 
-## Current Status: Phase 4 (Tigris Object Storage Integration)
+## Current Status: Phase 4 (Tigris Object Storage & File Upload/Download System)
 
 Phase 1 established the decoupled React + Vite + TypeScript frontend (`client/`) and Express + TypeScript backend (`server/`) with `/api/health` connectivity.
 
@@ -12,12 +12,11 @@ Phase 3 added Clerk authentication and authorization (`@clerk/react` and `@clerk
 
 Phase 4 adds:
 - AWS SDK v3 (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`) configured for Tigris S3-compatible object storage (`server/src/config/tigris.ts`)
-- Reusable `TigrisStorageService` (`server/src/services/tigris.service.ts`) supporting object CRUD, `HeadObjectCommand` verification, existence checks, CORS configuration, and short-lived presigned PUT/GET URLs
-- Direct-to-Tigris file APIs (`POST /api/files/upload-url`, `POST /api/files/complete-upload`, `GET /api/files/:fileId/download-url`, `GET /api/files/:fileId/metadata`, `DELETE /api/files/:fileId`)
+- Reusable `TigrisStorageService` (`server/src/services/tigris.service.ts`) supporting object CRUD, `HeadObjectCommand` verification, existence checks, bucket connectivity checks (`storage:check`), CORS configuration (`storage:cors`), and short-lived presigned PUT/GET URLs
+- Direct-to-Tigris file APIs (`GET /api/files` with pagination/search/sorting, `POST /api/files/upload-url`, `POST /api/files/complete-upload` with optional SHA-256 `checksum`, `GET /api/files/:fileId`, `GET /api/files/:fileId/metadata`, `GET /api/files/:fileId/download-url`, `PATCH /api/files/:fileId`, `PATCH /api/files/:fileId/rename`, `DELETE /api/files/:fileId`)
 - Strict input validation (`server/src/validators/file.validator.ts`), `HeadObjectCommand` authoritative size/type verification, orphan object cleanup, and transactional delete rollback consistency
+- Frontend upload & file management UI (`FileUploader` with click-to-browse & drag-and-drop multi-file uploads, SHA-256 hashing, progress tracking, cancel/retry; `FileList` with search, sorting, pagination, fresh presigned downloads, inline rename, and delete confirmation; `NotificationStack`)
 - Automated file API & Tigris storage test suite (`npm --prefix server run files:test`)
-
-The complete frontend upload UI remains deferred to the next phase.
 
 ## Project Structure
 
@@ -26,12 +25,12 @@ VaultX/
 ├── client/
 │   ├── src/
 │   │   ├── assets/          # Static assets
-│   │   ├── components/      # Reusable UI components & route guards (ProtectedRoute, ClerkApiBridge)
+│   │   ├── components/      # Reusable UI components & route guards (FileUploader, FileList, NotificationStack, ProtectedRoute, ClerkApiBridge)
 │   │   ├── contexts/        # React context providers (reserved for future phases)
-│   │   ├── hooks/           # Custom hooks & TanStack Query hooks (useHealthCheck, useCurrentUser)
+│   │   ├── hooks/           # Custom hooks & TanStack Query hooks (useHealthCheck, useCurrentUser, useFiles)
 │   │   ├── layouts/         # Page shell layouts (MainLayout)
 │   │   ├── pages/           # Route views (HomePage, LoginPage, SignUpPage, DashboardPage, AccountPage, HealthPage)
-│   │   ├── services/        # Axios instance & API modules (apiClient, healthService, authService)
+│   │   ├── services/        # Axios instance & API modules (apiClient, healthService, authService, fileService)
 │   │   ├── types/           # Shared TypeScript interfaces
 │   │   └── utils/           # Environment & formatting helpers
 │   ├── .env.example
@@ -44,12 +43,12 @@ VaultX/
 │   │   ├── migrations/      # Versioned PostgreSQL migrations & integrity triggers
 │   │   └── schema.prisma    # Normalized Prisma data model
 │   ├── src/
-│   │   ├── config/          # Typed environment loader & Prisma client singleton
+│   │   ├── config/          # Typed environment loader, Prisma client & Tigris S3 client
 │   │   ├── controllers/     # HTTP request/response handlers
 │   │   ├── middlewares/     # Auth, authorization, error & 404 handlers
 │   │   ├── routes/          # Express route definitions
-│   │   ├── scripts/         # Database & auth verification scripts
-│   │   ├── services/        # Business logic, Clerk sync & transactional DB services
+│   │   ├── scripts/         # Database, auth & storage verification scripts
+│   │   ├── services/        # Business logic, Clerk sync, Tigris storage & DB services
 │   │   ├── types/           # Backend TypeScript interfaces & Express augmentations
 │   │   ├── utils/           # AppError & asyncHandler utilities
 │   │   ├── validators/      # Request validation schemas & UUID helpers
@@ -111,6 +110,8 @@ npm --prefix server run db:status
 npm --prefix server run db:test
 npm --prefix server run auth:test
 npm --prefix server run files:test
+npm --prefix server run storage:check
+npm --prefix server run storage:cors
 ```
 
 ## Tigris Object Storage Setup

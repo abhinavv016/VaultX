@@ -5,6 +5,8 @@ import type { AuthenticatedUser } from '../types/auth.types.js';
 import type {
   CompleteUploadRequestInput,
   DownloadUrlResponse,
+  ListFilesQueryInput,
+  PaginatedFilesResponse,
   SerializedFileMetadata,
   UploadUrlRequestInput,
   UploadUrlResponse,
@@ -27,6 +29,7 @@ export const serializeFileMetadata = (file: File): SerializedFileMetadata => ({
   bucket: file.s3Bucket,
   mimeType: file.mimeType,
   size: file.size.toString(),
+  checksum: file.checksum,
   ownerId: file.ownerId,
   folderId: file.folderId,
   storageProvider: file.storageProvider,
@@ -167,6 +170,8 @@ export const completeDirectUpload = async (
   }
 
   try {
+    const resolvedChecksum = input.checksum ?? (head.eTag ? head.eTag.replace(/"/g, '') : null);
+
     const file = await createFileWithQuotaCheck({
       ownerId: user.id,
       folderId: input.folderId,
@@ -176,6 +181,7 @@ export const completeDirectUpload = async (
       size: BigInt(head.contentLength),
       s3Key: input.objectKey,
       s3Bucket: storage.getBucketName(),
+      checksum: resolvedChecksum,
     });
 
     return serializeFileMetadata(file);
@@ -230,6 +236,103 @@ export const createPresignedDownloadUrl = async (
     mimeType: file.mimeType,
     expiresInSeconds,
   };
+};
+
+export const listUserFiles = async (
+  ownerId: string,
+  query: ListFilesQueryInput,
+): Promise<PaginatedFilesResponse> => {
+  const where: Prisma.FileWhereInput = {
+    ownerId,
+    ...(query.folderId !== undefined ? { folderId: query.folderId } : {}),
+    ...(query.search
+      ? {
+          OR: [
+            { name: { contains: query.search, mode: 'insensitive' } },
+            { originalName: { contains: query.search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+
+  const skip = (query.page - 1) * query.limit;
+
+  const [totalItems, files] = await withDbRetry(() =>
+    Promise.all([
+      prisma.file.count({ where }),
+      prisma.file.findMany({
+        where,
+        orderBy: { [query.sortBy]: query.sortOrder },
+        skip,
+        take: query.limit,
+      }),
+    ]),
+  );
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / query.limit));
+
+  return {
+    files: files.map(serializeFileMetadata),
+    pagination: {
+      page: query.page,
+      limit: query.limit,
+      totalItems,
+      totalPages,
+      hasNextPage: query.page < totalPages,
+      hasPreviousPage: query.page > 1,
+    },
+  };
+};
+
+export const renameUserFile = async (
+  fileId: string,
+  ownerId: string,
+  newName: string,
+): Promise<SerializedFileMetadata> => {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.file.findUnique({
+      where: { id: fileId },
+      select: { id: true, ownerId: true, folderId: true, name: true },
+    });
+
+    if (!existing) {
+      throw new AppError('File not found', 404, 'FILE_NOT_FOUND');
+    }
+
+    if (existing.ownerId !== ownerId) {
+      throw new AppError('Forbidden: only the file owner can rename this file', 403, 'FORBIDDEN');
+    }
+
+    if (existing.name === newName) {
+      const unchanged = await tx.file.findUniqueOrThrow({ where: { id: fileId } });
+      return serializeFileMetadata(unchanged);
+    }
+
+    const duplicate = await tx.file.findFirst({
+      where: {
+        ownerId,
+        folderId: existing.folderId,
+        name: newName,
+        id: { not: fileId },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      throw new AppError(
+        `A file named "${newName}" already exists in this location`,
+        409,
+        'FILE_ALREADY_EXISTS',
+      );
+    }
+
+    const updated = await tx.file.update({
+      where: { id: fileId },
+      data: { name: newName },
+    });
+
+    return serializeFileMetadata(updated);
+  });
 };
 
 export const getFileMetadataById = async (fileId: string): Promise<SerializedFileMetadata> => {
