@@ -39,11 +39,14 @@ export const App = () => {
               </Route>
 
               <Route element={<ProtectedRoute />}>
-                <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/account" element={<AccountPage />} />
               </Route>
 
               <Route path="*" element={<NotFoundPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute />}>
+              <Route path="/dashboard" element={<DashboardPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

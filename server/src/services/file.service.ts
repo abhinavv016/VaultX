@@ -5,11 +5,13 @@ import type { AuthenticatedUser } from '../types/auth.types.js';
 import type {
   CompleteUploadRequestInput,
   DownloadUrlResponse,
+  FileCategory,
   ListFilesQueryInput,
   PaginatedFilesResponse,
   SerializedFileMetadata,
   UploadUrlRequestInput,
   UploadUrlResponse,
+  UserStorageSummary,
 } from '../types/file.types.js';
 import { AppError } from '../utils/AppError.js';
 import {
@@ -238,13 +240,79 @@ export const createPresignedDownloadUrl = async (
   };
 };
 
+const DOCUMENT_EXACT_MIMES = [
+  'application/pdf',
+  'application/json',
+  'application/xml',
+  'application/rtf',
+  'application/msword',
+  'application/vnd.ms-excel',
+  'application/vnd.ms-powerpoint',
+  'application/csv',
+] as const;
+
+const DOCUMENT_PREFIX_MIMES = [
+  'text/',
+  'application/vnd.openxmlformats-officedocument.',
+  'application/vnd.oasis.opendocument.',
+] as const;
+
+const buildDocumentConditions = (): Prisma.FileWhereInput[] => [
+  ...DOCUMENT_EXACT_MIMES.map((mime) => ({ mimeType: mime })),
+  ...DOCUMENT_PREFIX_MIMES.map((prefix) => ({ mimeType: { startsWith: prefix } })),
+];
+
+const buildCategoryWhere = (category?: FileCategory): Prisma.FileWhereInput | undefined => {
+  if (!category || category === 'all') {
+    return undefined;
+  }
+  if (category === 'images') {
+    return { mimeType: { startsWith: 'image/' } };
+  }
+  if (category === 'videos') {
+    return { mimeType: { startsWith: 'video/' } };
+  }
+  if (category === 'audio') {
+    return { mimeType: { startsWith: 'audio/' } };
+  }
+  if (category === 'documents') {
+    return { OR: buildDocumentConditions() };
+  }
+  return {
+    NOT: {
+      OR: [
+        { mimeType: { startsWith: 'image/' } },
+        { mimeType: { startsWith: 'video/' } },
+        { mimeType: { startsWith: 'audio/' } },
+        ...buildDocumentConditions(),
+      ],
+    },
+  };
+};
+
+export const classifyMimeType = (mimeType: string): Exclude<FileCategory, 'all'> => {
+  const normalized = mimeType.toLowerCase();
+  if (normalized.startsWith('image/')) return 'images';
+  if (normalized.startsWith('video/')) return 'videos';
+  if (normalized.startsWith('audio/')) return 'audio';
+  if (
+    (DOCUMENT_EXACT_MIMES as readonly string[]).includes(normalized) ||
+    DOCUMENT_PREFIX_MIMES.some((prefix) => normalized.startsWith(prefix))
+  ) {
+    return 'documents';
+  }
+  return 'other';
+};
+
 export const listUserFiles = async (
   ownerId: string,
   query: ListFilesQueryInput,
 ): Promise<PaginatedFilesResponse> => {
+  const categoryFilter = buildCategoryWhere(query.category);
   const where: Prisma.FileWhereInput = {
     ownerId,
     ...(query.folderId !== undefined ? { folderId: query.folderId } : {}),
+    ...(categoryFilter ?? {}),
     ...(query.search
       ? {
           OR: [
@@ -333,6 +401,114 @@ export const renameUserFile = async (
 
     return serializeFileMetadata(updated);
   });
+};
+
+export const moveUserFile = async (
+  fileId: string,
+  ownerId: string,
+  targetFolderId: string | null,
+): Promise<SerializedFileMetadata> => {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.file.findUnique({
+      where: { id: fileId },
+      select: { id: true, ownerId: true, folderId: true, name: true },
+    });
+
+    if (!existing) {
+      throw new AppError('File not found', 404, 'FILE_NOT_FOUND');
+    }
+
+    if (existing.ownerId !== ownerId) {
+      throw new AppError('Forbidden: only the file owner can move this file', 403, 'FORBIDDEN');
+    }
+
+    if (existing.folderId === targetFolderId) {
+      const unchanged = await tx.file.findUniqueOrThrow({ where: { id: fileId } });
+      return serializeFileMetadata(unchanged);
+    }
+
+    if (targetFolderId !== null) {
+      const targetFolder = await tx.folder.findUnique({
+        where: { id: targetFolderId },
+        select: { id: true, ownerId: true },
+      });
+
+      if (!targetFolder) {
+        throw new AppError('Target folder not found', 404, 'FOLDER_NOT_FOUND');
+      }
+
+      if (targetFolder.ownerId !== ownerId) {
+        throw new AppError(
+          'Forbidden: cannot move file into another user folder',
+          403,
+          'FORBIDDEN',
+        );
+      }
+    }
+
+    const duplicate = await tx.file.findFirst({
+      where: {
+        ownerId,
+        folderId: targetFolderId,
+        name: existing.name,
+        id: { not: fileId },
+      },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      throw new AppError(
+        `A file named "${existing.name}" already exists in the destination folder`,
+        409,
+        'FILE_ALREADY_EXISTS',
+      );
+    }
+
+    const moved = await tx.file.update({
+      where: { id: fileId },
+      data: { folderId: targetFolderId },
+    });
+
+    return serializeFileMetadata(moved);
+  });
+};
+
+export const getUserStorageSummary = async (ownerId: string): Promise<UserStorageSummary> => {
+  const [totalFolders, files] = await withDbRetry(() =>
+    Promise.all([
+      prisma.folder.count({ where: { ownerId } }),
+      prisma.file.findMany({
+        where: { ownerId },
+        select: { mimeType: true, size: true },
+      }),
+    ]),
+  );
+
+  const buckets: Record<Exclude<FileCategory, 'all'>, { count: number; bytes: bigint }> = {
+    images: { count: 0, bytes: 0n },
+    videos: { count: 0, bytes: 0n },
+    documents: { count: 0, bytes: 0n },
+    audio: { count: 0, bytes: 0n },
+    other: { count: 0, bytes: 0n },
+  };
+
+  for (const file of files) {
+    const category = classifyMimeType(file.mimeType);
+    buckets[category].count += 1;
+    buckets[category].bytes += file.size;
+  }
+
+  return {
+    totalFiles: files.length,
+    totalFolders,
+    categories: {
+      images: { count: buckets.images.count, totalBytes: buckets.images.bytes.toString() },
+      videos: { count: buckets.videos.count, totalBytes: buckets.videos.bytes.toString() },
+      documents: { count: buckets.documents.count, totalBytes: buckets.documents.bytes.toString() },
+      audio: { count: buckets.audio.count, totalBytes: buckets.audio.bytes.toString() },
+      other: { count: buckets.other.count, totalBytes: buckets.other.bytes.toString() },
+    },
+  };
 };
 
 export const getFileMetadataById = async (fileId: string): Promise<SerializedFileMetadata> => {

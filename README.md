@@ -2,7 +2,7 @@
 
 VaultX is a production-oriented cloud file storage platform (inspired by Google Drive and Dropbox) built with a decoupled TypeScript frontend and backend architecture.
 
-## Current Status: Phase 4 (Tigris Object Storage & File Upload/Download System)
+## Current Status: Phase 5 (File Organization & Cloud Storage Dashboard)
 
 Phase 1 established the decoupled React + Vite + TypeScript frontend (`client/`) and Express + TypeScript backend (`server/`) with `/api/health` connectivity.
 
@@ -10,13 +10,13 @@ Phase 2 added the normalized PostgreSQL database schema (`User`, `Folder`, `File
 
 Phase 3 added Clerk authentication and authorization (`@clerk/react` and `@clerk/express`) with protected routes, PostgreSQL user sync, and resource permission checks.
 
-Phase 4 adds:
-- AWS SDK v3 (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`) configured for Tigris S3-compatible object storage (`server/src/config/tigris.ts`)
-- Reusable `TigrisStorageService` (`server/src/services/tigris.service.ts`) supporting object CRUD, `HeadObjectCommand` verification, existence checks, bucket connectivity checks (`storage:check`), CORS configuration (`storage:cors`), and short-lived presigned PUT/GET URLs
-- Direct-to-Tigris file APIs (`GET /api/files` with pagination/search/sorting, `POST /api/files/upload-url`, `POST /api/files/complete-upload` with optional SHA-256 `checksum`, `GET /api/files/:fileId`, `GET /api/files/:fileId/metadata`, `GET /api/files/:fileId/download-url`, `PATCH /api/files/:fileId`, `PATCH /api/files/:fileId/rename`, `DELETE /api/files/:fileId`)
-- Strict input validation (`server/src/validators/file.validator.ts`), `HeadObjectCommand` authoritative size/type verification, orphan object cleanup, and transactional delete rollback consistency
-- Frontend upload & file management UI (`FileUploader` with click-to-browse & drag-and-drop multi-file uploads, SHA-256 hashing, progress tracking, cancel/retry; `FileList` with search, sorting, pagination, fresh presigned downloads, inline rename, and delete confirmation; `NotificationStack`)
-- Automated file API & Tigris storage test suite (`npm --prefix server run files:test`)
+Phase 4 added Tigris Object Storage integration (`@aws-sdk/client-s3`, presigned PUT/GET URLs, `HeadObjectCommand` verification, orphan cleanup, transactional delete rollback) and direct upload/download/listing/rename APIs.
+
+Phase 5 adds:
+- Folder CRUD & hierarchy APIs (`GET /api/folders`, `GET /api/folders/:folderId` with recursive breadcrumbs, `POST /api/folders`, `PATCH /api/folders/:folderId`, `PATCH /api/folders/:folderId/move`, `DELETE /api/folders/:folderId` cleaning nested Tigris objects and storage quota)
+- File organization APIs (`PATCH /api/files/:fileId/move`, `GET /api/files?category=images|videos|documents|audio|other`, `GET /api/files/summary`)
+- Drive-inspired VaultX dashboard UI (`DriveSidebar` with responsive mobile drawer, category navigation, and storage quota bar; `DriveTopBar` with live search and grid/list toggle; `WorkspaceExplorer` with breadcrumbs, overview metrics, loading skeletons, empty states, and pagination; `FileDetailsDrawer`, `MoveItemModal`, `PromptModal`, `ConfirmDialog`, and `FileTypeIcon`)
+- Automated folder & organization test suite (`npm --prefix server run folders:test`)
 
 ## Project Structure
 
@@ -25,12 +25,12 @@ VaultX/
 ├── client/
 │   ├── src/
 │   │   ├── assets/          # Static assets
-│   │   ├── components/      # Reusable UI components & route guards (FileUploader, FileList, NotificationStack, ProtectedRoute, ClerkApiBridge)
+│   │   ├── components/      # Reusable UI components & route guards (DriveSidebar, DriveTopBar, WorkspaceExplorer, FileUploader, FileDetailsDrawer, FileTypeIcon, ConfirmDialog, PromptModal, MoveItemModal, WorkspaceSkeleton, NotificationStack, ProtectedRoute, ClerkApiBridge)
 │   │   ├── contexts/        # React context providers (reserved for future phases)
-│   │   ├── hooks/           # Custom hooks & TanStack Query hooks (useHealthCheck, useCurrentUser, useFiles)
+│   │   ├── hooks/           # Custom hooks & TanStack Query hooks (useHealthCheck, useCurrentUser, useFiles, useFolders)
 │   │   ├── layouts/         # Page shell layouts (MainLayout)
 │   │   ├── pages/           # Route views (HomePage, LoginPage, SignUpPage, DashboardPage, AccountPage, HealthPage)
-│   │   ├── services/        # Axios instance & API modules (apiClient, healthService, authService, fileService)
+│   │   ├── services/        # Axios instance & API modules (apiClient, healthService, authService, fileService, folderService)
 │   │   ├── types/           # Shared TypeScript interfaces
 │   │   └── utils/           # Environment & formatting helpers
 │   ├── .env.example
@@ -110,6 +110,7 @@ npm --prefix server run db:status
 npm --prefix server run db:test
 npm --prefix server run auth:test
 npm --prefix server run files:test
+npm --prefix server run folders:test
 npm --prefix server run storage:check
 npm --prefix server run storage:cors
 ```

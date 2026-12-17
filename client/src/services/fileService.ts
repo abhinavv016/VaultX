@@ -7,6 +7,7 @@ import type {
   ListFilesParams,
   PaginatedFilesResponse,
   UploadUrlResponse,
+  UserStorageSummary,
 } from '@/types/api';
 
 export const MAX_UPLOAD_SIZE_BYTES = 100 * 1024 * 1024; // 100 MiB
@@ -43,11 +44,17 @@ export const listFiles = async (params: ListFilesParams = {}): Promise<Paginated
       page: params.page ?? 1,
       limit: params.limit ?? 10,
       ...(params.folderId !== undefined ? { folderId: params.folderId ?? 'root' } : {}),
+      ...(params.category && params.category !== 'all' ? { category: params.category } : {}),
       ...(params.search ? { search: params.search } : {}),
       sortBy: params.sortBy ?? 'createdAt',
       sortOrder: params.sortOrder ?? 'desc',
     },
   });
+  return response.data.data;
+};
+
+export const getFileSummary = async (): Promise<UserStorageSummary> => {
+  const response = await apiClient.get<ApiResponse<UserStorageSummary>>('/files/summary');
   return response.data.data;
 };
 
@@ -112,6 +119,13 @@ export const getDownloadUrl = async (fileId: string): Promise<DownloadUrlRespons
 
 export const renameFile = async (fileId: string, name: string): Promise<FileMetadata> => {
   const response = await apiClient.patch<ApiResponse<FileMetadata>>(`/files/${fileId}`, { name });
+  return response.data.data;
+};
+
+export const moveFile = async (fileId: string, folderId: string | null): Promise<FileMetadata> => {
+  const response = await apiClient.patch<ApiResponse<FileMetadata>>(`/files/${fileId}/move`, {
+    folderId,
+  });
   return response.data.data;
 };
 

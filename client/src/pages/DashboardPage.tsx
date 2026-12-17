@@ -1,31 +1,82 @@
-import { useUser } from '@clerk/react';
-import { useCallback, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { FileList } from '@/components/FileList';
+import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DriveSidebar, type WorkspaceSection } from '@/components/DriveSidebar';
+import { DriveTopBar } from '@/components/DriveTopBar';
+import { FileDetailsDrawer } from '@/components/FileDetailsDrawer';
 import { FileUploader } from '@/components/FileUploader';
+import { MoveItemModal } from '@/components/MoveItemModal';
 import { NotificationStack } from '@/components/NotificationStack';
-import { StatusBadge } from '@/components/StatusBadge';
-import { useCurrentUser, useSyncCurrentUser } from '@/hooks/useCurrentUser';
+import { PromptModal } from '@/components/PromptModal';
+import { WorkspaceExplorer } from '@/components/WorkspaceExplorer';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import {
   useDeleteFile,
   useDownloadFile,
+  useFileSummary,
   useFileUploads,
   useFiles,
+  useMoveFile,
   useRenameFile,
 } from '@/hooks/useFiles';
-import type { AppNotification, FileSortField, SortOrder } from '@/types/api';
-import { formatBytes } from '@/utils/formatters';
+import {
+  useCreateFolder,
+  useDeleteFolder,
+  useFolderDetails,
+  useFolders,
+  useMoveFolder,
+  useRenameFolder,
+} from '@/hooks/useFolders';
+import type {
+  AppNotification,
+  FileCategory,
+  FileMetadata,
+  FileSortField,
+  FolderMetadata,
+  SortOrder,
+  ViewMode,
+} from '@/types/api';
+
+type PromptState =
+  | { kind: 'create-folder' }
+  | { kind: 'rename-folder'; folder: FolderMetadata }
+  | { kind: 'rename-file'; file: FileMetadata }
+  | null;
+
+type MoveState =
+  { kind: 'file'; file: FileMetadata } | { kind: 'folder'; folder: FolderMetadata } | null;
+
+type DeleteState =
+  { kind: 'file'; file: FileMetadata } | { kind: 'folder'; folder: FolderMetadata } | null;
 
 export const DashboardPage = () => {
-  const { user: clerkUser } = useUser();
-  const { data: dbUser, isLoading, isError, error } = useCurrentUser();
-  const syncMutation = useSyncCurrentUser();
+  const { data: dbUser } = useCurrentUser();
+  const { data: summary } = useFileSummary();
 
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
+  const [section, setSection] = useState<WorkspaceSection>('drive');
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [showUploader, setShowUploader] = useState(true);
+
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortBy, setSortBy] = useState<FileSortField>('createdAt');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const [page, setPage] = useState(1);
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [promptModal, setPromptModal] = useState<PromptState>(null);
+  const [moveModal, setMoveModal] = useState<MoveState>(null);
+  const [deleteModal, setDeleteModal] = useState<DeleteState>(null);
+  const [selectedFile, setSelectedFile] = useState<FileMetadata | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications((prev) => prev.filter((item) => item.id !== id));
@@ -43,155 +94,309 @@ export const DashboardPage = () => {
     ? BigInt(dbUser.storageLimit) - BigInt(dbUser.storageUsed)
     : undefined;
 
+  const activeCategory: FileCategory =
+    section === 'drive' || section === 'all-files' ? 'all' : section;
+
+  const effectiveUploadFolderId = section === 'drive' ? currentFolderId : null;
+
   const { queue, enqueueFiles, cancelUpload, retryUpload, clearFinished } = useFileUploads({
+    currentFolderId: effectiveUploadFolderId,
     storageRemainingBytes,
     onNotify: notify,
   });
 
+  const foldersQuery = useFolders({
+    parentFolderId: section === 'drive' ? currentFolderId : 'all',
+    search: section === 'drive' && debouncedSearch ? debouncedSearch : undefined,
+  });
+
+  const allFoldersQuery = useFolders({ parentFolderId: 'all' });
+  const folderDetailsQuery = useFolderDetails(section === 'drive' ? currentFolderId : null);
+
   const filesQuery = useFiles({
     page,
-    limit: 10,
-    search: search.trim() || undefined,
+    limit: 16,
+    folderId: section === 'drive' ? currentFolderId : undefined,
+    category: activeCategory,
+    search: debouncedSearch || undefined,
     sortBy,
     sortOrder,
   });
 
-  const renameMutation = useRenameFile(notify);
-  const deleteMutation = useDeleteFile(notify);
-  const downloadMutation = useDownloadFile(notify);
+  const createFolderMutation = useCreateFolder(notify);
+  const renameFolderMutation = useRenameFolder(notify);
+  const moveFolderMutation = useMoveFolder(notify);
+  const deleteFolderMutation = useDeleteFolder(notify);
 
-  const displayName =
-    dbUser?.name ?? clerkUser?.fullName ?? clerkUser?.primaryEmailAddress?.emailAddress ?? 'User';
+  const renameFileMutation = useRenameFile(notify);
+  const moveFileMutation = useMoveFile(notify);
+  const deleteFileMutation = useDeleteFile(notify);
+  const downloadFileMutation = useDownloadFile(notify);
+
+  const handleSelectSection = (nextSection: WorkspaceSection) => {
+    setSection(nextSection);
+    setPage(1);
+    if (nextSection !== 'drive') {
+      setCurrentFolderId(null);
+    }
+  };
+
+  const handleOpenFolder = (folderId: string | null) => {
+    setSection('drive');
+    setCurrentFolderId(folderId);
+    setPage(1);
+  };
+
+  const handlePromptSubmit = async (value: string) => {
+    if (!promptModal) return;
+    try {
+      if (promptModal.kind === 'create-folder') {
+        await createFolderMutation.mutateAsync({
+          name: value,
+          parentFolderId: effectiveUploadFolderId,
+        });
+      } else if (promptModal.kind === 'rename-folder') {
+        await renameFolderMutation.mutateAsync({
+          folderId: promptModal.folder.id,
+          name: value,
+        });
+      } else if (promptModal.kind === 'rename-file') {
+        const updated = await renameFileMutation.mutateAsync({
+          fileId: promptModal.file.id,
+          name: value,
+        });
+        if (selectedFile?.id === updated.id) {
+          setSelectedFile(updated);
+        }
+      }
+      setPromptModal(null);
+    } catch {
+      // Error toast is handled by mutation onError.
+    }
+  };
+
+  const handleMoveSubmit = async (targetFolderId: string | null) => {
+    if (!moveModal) return;
+    try {
+      if (moveModal.kind === 'file') {
+        const updated = await moveFileMutation.mutateAsync({
+          fileId: moveModal.file.id,
+          folderId: targetFolderId,
+        });
+        if (selectedFile?.id === updated.id) {
+          setSelectedFile(updated);
+        }
+      } else {
+        await moveFolderMutation.mutateAsync({
+          folderId: moveModal.folder.id,
+          parentFolderId: targetFolderId,
+        });
+      }
+      setMoveModal(null);
+    } catch {
+      // Error toast is handled by mutation onError.
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteModal) return;
+    try {
+      if (deleteModal.kind === 'file') {
+        await deleteFileMutation.mutateAsync({
+          fileId: deleteModal.file.id,
+          fileName: deleteModal.file.name,
+        });
+        if (selectedFile?.id === deleteModal.file.id) {
+          setSelectedFile(null);
+        }
+      } else {
+        await deleteFolderMutation.mutateAsync({
+          folderId: deleteModal.folder.id,
+          folderName: deleteModal.folder.name,
+        });
+        if (currentFolderId === deleteModal.folder.id) {
+          setCurrentFolderId(deleteModal.folder.parentFolderId);
+        }
+      }
+      setDeleteModal(null);
+    } catch {
+      // Error toast is handled by mutation onError.
+    }
+  };
+
+  const breadcrumbs = folderDetailsQuery.data?.breadcrumbs ?? [];
+  const currentFolderName =
+    breadcrumbs.length > 0 ? breadcrumbs[breadcrumbs.length - 1]?.name : 'My Drive';
+
+  const isLoadingWorkspace =
+    filesQuery.isLoading || (section === 'drive' && foldersQuery.isLoading);
 
   return (
-    <div className="space-y-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/30 p-6">
-        <div>
-          <p className="text-xs font-semibold tracking-widest text-sky-400 uppercase">
-            Protected Workspace
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-white">Welcome back, {displayName}</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Authenticated via Clerk and synchronized with VaultX PostgreSQL &amp; Tigris storage.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge
-            label={
-              isLoading ? 'Syncing Profile...' : isError ? 'Backend Sync Error' : 'Session Verified'
-            }
-            tone={isLoading ? 'loading' : isError ? 'error' : 'healthy'}
-          />
-          <button
-            type="button"
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-            className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-sm font-medium text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {syncMutation.isPending ? 'Syncing...' : 'Sync Profile'}
-          </button>
-          <Link
-            to="/account"
-            className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400"
-          >
-            Account &amp; Profile
-          </Link>
-        </div>
-      </section>
-
-      <NotificationStack notifications={notifications} onDismiss={dismissNotification} />
-
-      {isError && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-4 text-sm text-rose-200">
-          <p className="font-medium">Unable to load synchronized backend profile.</p>
-          <p className="mt-1 text-rose-300/90">{error.message}</p>
-        </div>
-      )}
-
-      {dbUser && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-            <h2 className="text-base font-semibold text-white">Authenticated Identity</h2>
-            <dl className="mt-4 space-y-3 text-sm">
-              <div className="flex justify-between gap-4 border-b border-slate-800/70 pb-2">
-                <dt className="text-slate-400">Email</dt>
-                <dd className="font-medium text-slate-100">{dbUser.email}</dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-slate-800/70 pb-2">
-                <dt className="text-slate-400">Database User ID</dt>
-                <dd className="truncate font-mono text-xs text-sky-300">{dbUser.id}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-slate-400">Clerk ID</dt>
-                <dd className="truncate font-mono text-xs text-slate-300">{dbUser.clerkId}</dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">Storage Quota</h2>
-              <span className="text-xs font-medium text-sky-300">
-                {dbUser.storageUsedPercent}% used
-              </span>
-            </div>
-            <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full rounded-full bg-sky-400 transition-all"
-                style={{ width: `${Math.max(2, dbUser.storageUsedPercent)}%` }}
-              />
-            </div>
-            <p className="mt-3 text-sm text-slate-300">
-              {formatBytes(dbUser.storageUsed)} of {formatBytes(dbUser.storageLimit)} allocated
-            </p>
-            <p className="mt-2 text-xs text-slate-500">
-              Direct Tigris object storage uploads and presigned downloads are active.
-            </p>
-          </section>
-        </div>
-      )}
-
-      <FileUploader
-        queue={queue}
-        onSelectFiles={enqueueFiles}
-        onCancelUpload={cancelUpload}
-        onRetryUpload={retryUpload}
-        onClearFinished={clearFinished}
+    <div className="flex min-h-screen bg-slate-950 text-slate-100">
+      <DriveSidebar
+        activeSection={section}
+        isOpenMobile={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
+        onSelectSection={handleSelectSection}
+        onNewFolder={() => setPromptModal({ kind: 'create-folder' })}
+        onUploadClick={() => setShowUploader(true)}
+        dbUser={dbUser}
+        summary={summary}
       />
 
-      <FileList
-        files={filesQuery.data?.files ?? []}
-        pagination={filesQuery.data?.pagination}
-        isLoading={filesQuery.isLoading}
-        isFetching={filesQuery.isFetching}
-        isError={filesQuery.isError}
-        errorMessage={filesQuery.error?.message}
-        search={search}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        onSearchChange={(value) => {
-          setSearch(value);
-          setPage(1);
-        }}
-        onSortByChange={(field) => {
-          setSortBy(field);
-          setPage(1);
-        }}
-        onToggleSortOrder={() => {
-          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onRefresh={() => void filesQuery.refetch()}
-        onDownload={(file) => downloadMutation.mutate({ fileId: file.id, fileName: file.name })}
-        onRename={(fileId, name) => renameMutation.mutateAsync({ fileId, name })}
-        onDelete={(file) => deleteMutation.mutate({ fileId: file.id, fileName: file.name })}
-        downloadingFileId={
-          downloadMutation.isPending ? downloadMutation.variables?.fileId : undefined
+      <div className="flex min-w-0 flex-1 flex-col">
+        <DriveTopBar
+          search={searchInput}
+          onSearchChange={setSearchInput}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+          onToggleUploader={() => setShowUploader((prev) => !prev)}
+          showUploader={showUploader}
+        />
+
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+          <NotificationStack notifications={notifications} onDismiss={dismissNotification} />
+
+          {showUploader && (
+            <FileUploader
+              queue={queue}
+              destinationLabel={currentFolderName}
+              onSelectFiles={enqueueFiles}
+              onCancelUpload={cancelUpload}
+              onRetryUpload={retryUpload}
+              onClearFinished={clearFinished}
+            />
+          )}
+
+          <WorkspaceExplorer
+            section={section}
+            viewMode={viewMode}
+            folders={foldersQuery.data ?? []}
+            files={filesQuery.data?.files ?? []}
+            breadcrumbs={breadcrumbs}
+            currentFolderId={currentFolderId}
+            pagination={filesQuery.data?.pagination}
+            summary={summary}
+            dbUser={dbUser}
+            isLoading={isLoadingWorkspace}
+            isFetching={filesQuery.isFetching || foldersQuery.isFetching}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            search={debouncedSearch}
+            downloadingFileId={
+              downloadFileMutation.isPending ? downloadFileMutation.variables?.fileId : undefined
+            }
+            onSelectSection={handleSelectSection}
+            onOpenFolder={handleOpenFolder}
+            onNewFolder={() => setPromptModal({ kind: 'create-folder' })}
+            onOpenUploader={() => setShowUploader(true)}
+            onRenameFolder={(folder) => setPromptModal({ kind: 'rename-folder', folder })}
+            onMoveFolder={(folder) => setMoveModal({ kind: 'folder', folder })}
+            onDeleteFolder={(folder) => setDeleteModal({ kind: 'folder', folder })}
+            onSelectFileDetails={setSelectedFile}
+            onDownloadFile={(file) =>
+              downloadFileMutation.mutate({ fileId: file.id, fileName: file.name })
+            }
+            onRenameFile={(file) => setPromptModal({ kind: 'rename-file', file })}
+            onMoveFile={(file) => setMoveModal({ kind: 'file', file })}
+            onDeleteFile={(file) => setDeleteModal({ kind: 'file', file })}
+            onSortByChange={(field) => {
+              setSortBy(field);
+              setPage(1);
+            }}
+            onToggleSortOrder={() => {
+              setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+              setPage(1);
+            }}
+            onPageChange={setPage}
+            onRefresh={() => {
+              void filesQuery.refetch();
+              void foldersQuery.refetch();
+            }}
+          />
+        </main>
+      </div>
+
+      <FileDetailsDrawer
+        file={selectedFile}
+        folders={allFoldersQuery.data ?? []}
+        onClose={() => setSelectedFile(null)}
+        onDownload={(file) => downloadFileMutation.mutate({ fileId: file.id, fileName: file.name })}
+        onRename={(file) => setPromptModal({ kind: 'rename-file', file })}
+        onMove={(file) => setMoveModal({ kind: 'file', file })}
+        onDelete={(file) => setDeleteModal({ kind: 'file', file })}
+        isDownloading={
+          downloadFileMutation.isPending &&
+          downloadFileMutation.variables?.fileId === selectedFile?.id
         }
-        deletingFileId={deleteMutation.isPending ? deleteMutation.variables?.fileId : undefined}
-        isRenaming={renameMutation.isPending}
+      />
+
+      <PromptModal
+        isOpen={promptModal !== null}
+        title={
+          promptModal?.kind === 'create-folder'
+            ? 'Create New Folder'
+            : promptModal?.kind === 'rename-folder'
+              ? 'Rename Folder'
+              : 'Rename File'
+        }
+        label={promptModal?.kind === 'rename-file' ? 'File Name' : 'Folder Name'}
+        placeholder={promptModal?.kind === 'create-folder' ? 'e.g. Engineering Specs' : undefined}
+        initialValue={
+          promptModal?.kind === 'rename-folder'
+            ? promptModal.folder.name
+            : promptModal?.kind === 'rename-file'
+              ? promptModal.file.name
+              : ''
+        }
+        submitLabel={promptModal?.kind === 'create-folder' ? 'Create Folder' : 'Save Name'}
+        isLoading={
+          createFolderMutation.isPending ||
+          renameFolderMutation.isPending ||
+          renameFileMutation.isPending
+        }
+        onSubmit={handlePromptSubmit}
+        onCancel={() => setPromptModal(null)}
+      />
+
+      <MoveItemModal
+        isOpen={moveModal !== null}
+        itemName={
+          moveModal?.kind === 'file'
+            ? moveModal.file.name
+            : moveModal?.kind === 'folder'
+              ? moveModal.folder.name
+              : ''
+        }
+        currentFolderId={
+          moveModal?.kind === 'file'
+            ? moveModal.file.folderId
+            : moveModal?.kind === 'folder'
+              ? moveModal.folder.parentFolderId
+              : null
+        }
+        excludeFolderId={moveModal?.kind === 'folder' ? moveModal.folder.id : undefined}
+        folders={allFoldersQuery.data ?? []}
+        isLoading={moveFileMutation.isPending || moveFolderMutation.isPending}
+        onMove={handleMoveSubmit}
+        onCancel={() => setMoveModal(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={deleteModal !== null}
+        title={deleteModal?.kind === 'folder' ? 'Delete Folder?' : 'Delete File?'}
+        description={
+          deleteModal?.kind === 'folder'
+            ? `Are you sure you want to permanently delete "${deleteModal.folder.name}"? All nested subfolders and files inside it will also be removed from Tigris storage.`
+            : deleteModal?.kind === 'file'
+              ? `Are you sure you want to permanently delete "${deleteModal.file.name}" from Tigris storage and PostgreSQL?`
+              : ''
+        }
+        confirmLabel={deleteModal?.kind === 'folder' ? 'Delete Folder' : 'Delete File'}
+        isLoading={deleteFileMutation.isPending || deleteFolderMutation.isPending}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteModal(null)}
       />
     </div>
   );

@@ -84,16 +84,57 @@ export interface DownloadUrlResponse {
   expiresInSeconds: number;
 }
 
+export type FileCategory = 'all' | 'images' | 'videos' | 'documents' | 'audio' | 'other';
 export type FileSortField = 'createdAt' | 'name' | 'size';
 export type SortOrder = 'asc' | 'desc';
+export type ViewMode = 'grid' | 'list';
 
 export interface ListFilesParams {
   page?: number;
   limit?: number;
   folderId?: string | null;
+  category?: FileCategory;
   search?: string;
   sortBy?: FileSortField;
   sortOrder?: SortOrder;
+}
+
+export interface CategoryStats {
+  count: number;
+  totalBytes: string;
+}
+
+export interface UserStorageSummary {
+  totalFiles: number;
+  totalFolders: number;
+  categories: {
+    images: CategoryStats;
+    videos: CategoryStats;
+    documents: CategoryStats;
+    audio: CategoryStats;
+    other: CategoryStats;
+  };
+}
+
+export interface FolderBreadcrumb {
+  id: string;
+  name: string;
+}
+
+export interface FolderMetadata {
+  id: string;
+  name: string;
+  ownerId: string;
+  parentFolderId: string | null;
+  subfolderCount: number;
+  fileCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderDetailsResponse {
+  folder: FolderMetadata;
+  breadcrumbs: FolderBreadcrumb[];
 }
 
 export type UploadItemStatus =

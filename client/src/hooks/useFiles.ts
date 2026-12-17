@@ -8,7 +8,9 @@ import {
   computeFileSha256,
   deleteFile,
   getDownloadUrl,
+  getFileSummary,
   listFiles,
+  moveFile,
   renameFile,
   requestUploadUrl,
   resolveFileMimeType,
@@ -20,9 +22,11 @@ import type {
   ListFilesParams,
   PaginatedFilesResponse,
   UploadQueueItem,
+  UserStorageSummary,
 } from '@/types/api';
 
 export const FILES_QUERY_KEY = ['files'] as const;
+export const FILE_SUMMARY_QUERY_KEY = ['files', 'summary'] as const;
 
 export const useFiles = (params: ListFilesParams) => {
   const { isLoaded, isSignedIn, userId } = useAuth();
@@ -32,6 +36,18 @@ export const useFiles = (params: ListFilesParams) => {
     queryFn: () => listFiles(params),
     enabled: Boolean(isLoaded && isSignedIn && userId),
     placeholderData: keepPreviousData,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+};
+
+export const useFileSummary = () => {
+  const { isLoaded, isSignedIn, userId } = useAuth();
+
+  return useQuery<UserStorageSummary, Error>({
+    queryKey: [...FILE_SUMMARY_QUERY_KEY, userId],
+    queryFn: getFileSummary,
+    enabled: Boolean(isLoaded && isSignedIn && userId),
     retry: 1,
     refetchOnWindowFocus: false,
   });
@@ -60,6 +76,30 @@ export const useRenameFile = (onNotify?: (notification: Omit<AppNotification, 'i
   });
 };
 
+export const useMoveFile = (onNotify?: (notification: Omit<AppNotification, 'id'>) => void) => {
+  const queryClient = useQueryClient();
+
+  return useMutation<FileMetadata, Error, { fileId: string; folderId: string | null }>({
+    mutationFn: ({ fileId, folderId }) => moveFile(fileId, folderId),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: FILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['folders'] });
+      onNotify?.({
+        type: 'success',
+        title: 'File moved',
+        message: `Moved "${updated.name}".`,
+      });
+    },
+    onError: (err) => {
+      onNotify?.({
+        type: 'error',
+        title: 'Move failed',
+        message: err.message,
+      });
+    },
+  });
+};
+
 export const useDeleteFile = (onNotify?: (notification: Omit<AppNotification, 'id'>) => void) => {
   const queryClient = useQueryClient();
 
@@ -67,6 +107,7 @@ export const useDeleteFile = (onNotify?: (notification: Omit<AppNotification, 'i
     mutationFn: ({ fileId }) => deleteFile(fileId),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: FILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['folders'] });
       void queryClient.invalidateQueries({ queryKey: ['auth'] });
       onNotify?.({
         type: 'success',
@@ -119,6 +160,7 @@ export const useDownloadFile = (onNotify?: (notification: Omit<AppNotification, 
 };
 
 interface UseFileUploadsOptions {
+  currentFolderId?: string | null;
   storageRemainingBytes?: bigint;
   onNotify?: (notification: Omit<AppNotification, 'id'>) => void;
 }
@@ -136,7 +178,11 @@ const validateClientFile = (file: File, remainingBytes?: bigint): string | null 
   return null;
 };
 
-export const useFileUploads = ({ storageRemainingBytes, onNotify }: UseFileUploadsOptions) => {
+export const useFileUploads = ({
+  currentFolderId = null,
+  storageRemainingBytes,
+  onNotify,
+}: UseFileUploadsOptions) => {
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const queryClient = useQueryClient();
@@ -171,6 +217,7 @@ export const useFileUploads = ({ storageRemainingBytes, onNotify }: UseFileUploa
             originalName: item.fileName,
             size: item.fileSize,
             mimeType: item.mimeType,
+            folderId: currentFolderId,
           }),
           computeFileSha256(item.file),
         ]);
@@ -190,11 +237,13 @@ export const useFileUploads = ({ storageRemainingBytes, onNotify }: UseFileUploa
         await completeUpload({
           objectKey: presigned.objectKey,
           originalName: item.fileName,
+          folderId: currentFolderId,
           checksum,
         });
 
         updateItem(item.localId, { status: 'completed', progress: 100 });
         void queryClient.invalidateQueries({ queryKey: FILES_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: ['folders'] });
         void queryClient.invalidateQueries({ queryKey: ['auth'] });
 
         onNotify?.({
@@ -224,7 +273,7 @@ export const useFileUploads = ({ storageRemainingBytes, onNotify }: UseFileUploa
         abortControllersRef.current.delete(item.localId);
       }
     },
-    [onNotify, queryClient, storageRemainingBytes, updateItem],
+    [currentFolderId, onNotify, queryClient, storageRemainingBytes, updateItem],
   );
 
   const enqueueFiles = useCallback(

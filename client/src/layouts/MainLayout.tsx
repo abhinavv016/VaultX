@@ -40,7 +40,7 @@ export const MainLayout = () => {
                   {clientEnv.appName}
                 </span>
                 <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-400">
-                  Phase 3
+                  Cloud Drive
                 </span>
               </div>
             </Link>
@@ -105,7 +105,7 @@ export const MainLayout = () => {
       </main>
 
       <footer className="border-t border-slate-900 py-5 text-center text-xs text-slate-500">
-        VaultX Cloud File Storage Platform — Authentication &amp; Authorization (Phase 3)
+        VaultX Cloud File Storage Platform
       </footer>
     </div>
   );

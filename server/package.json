@@ -20,6 +20,7 @@
     "db:test": "tsx src/scripts/testDatabase.ts",
     "auth:test": "tsx src/scripts/testAuth.ts",
     "files:test": "tsx src/scripts/testFiles.ts",
+    "folders:test": "tsx src/scripts/testFolders.ts",
     "storage:check": "tsx src/scripts/checkStorage.ts",
     "storage:cors": "tsx src/scripts/configureStorageCors.ts"
   },

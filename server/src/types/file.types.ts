@@ -26,6 +26,11 @@ export interface RenameFileRequestInput {
   name: string;
 }
 
+export interface MoveFileRequestInput {
+  folderId: string | null;
+}
+
+export type FileCategory = 'all' | 'images' | 'videos' | 'documents' | 'audio' | 'other';
 export type FileSortField = 'createdAt' | 'name' | 'size';
 export type SortOrder = 'asc' | 'desc';
 
@@ -33,9 +38,27 @@ export interface ListFilesQueryInput {
   page: number;
   limit: number;
   folderId?: string | null;
+  category?: FileCategory;
   search?: string;
   sortBy: FileSortField;
   sortOrder: SortOrder;
+}
+
+export interface CategoryStats {
+  count: number;
+  totalBytes: string;
+}
+
+export interface UserStorageSummary {
+  totalFiles: number;
+  totalFolders: number;
+  categories: {
+    images: CategoryStats;
+    videos: CategoryStats;
+    documents: CategoryStats;
+    audio: CategoryStats;
+    other: CategoryStats;
+  };
 }
 
 export interface PaginationMeta {

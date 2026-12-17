@@ -3,6 +3,7 @@ import type { TigrisStorageService } from '../services/tigris.service.js';
 import type { ClerkProfileFetcher } from '../types/auth.types.js';
 import { createAuthRouter } from './auth.routes.js';
 import { createFileRouter } from './file.routes.js';
+import { createFolderRouter } from './folder.routes.js';
 import healthRouter from './health.routes.js';
 
 export interface ApiRouterOptions {
@@ -19,6 +20,14 @@ export const createApiRouter = (options: ApiRouterOptions = {}): Router => {
   apiRouter.use(
     '/files',
     createFileRouter({
+      storage: options.storage,
+      profileFetcher: options.profileFetcher,
+      requireConfiguredKeys: options.requireConfiguredKeys,
+    }),
+  );
+  apiRouter.use(
+    '/folders',
+    createFolderRouter({
       storage: options.storage,
       profileFetcher: options.profileFetcher,
       requireConfiguredKeys: options.requireConfiguredKeys,

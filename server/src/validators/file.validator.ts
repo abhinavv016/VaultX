@@ -1,7 +1,9 @@
 import type {
   CompleteUploadRequestInput,
+  FileCategory,
   FileSortField,
   ListFilesQueryInput,
+  MoveFileRequestInput,
   RenameFileRequestInput,
   SortOrder,
   UploadUrlRequestInput,
@@ -151,6 +153,16 @@ export const validateRenameFileRequest = (body: unknown): RenameFileRequestInput
   };
 };
 
+export const validateMoveFileRequest = (body: unknown): MoveFileRequestInput => {
+  const record = assertAllowedBodyKeys(body, ['folderId']);
+  if (!('folderId' in record)) {
+    throw new AppError('folderId is required (UUID or null)', 400, 'INVALID_BODY');
+  }
+  return {
+    folderId: validateOptionalFolderId(record.folderId),
+  };
+};
+
 const parsePositiveIntQuery = (
   raw: unknown,
   fallback: number,
@@ -222,10 +234,34 @@ export const validateListFilesQuery = (query: Record<string, unknown>): ListFile
     sortOrder = query.sortOrder;
   }
 
+  const allowedCategories: readonly FileCategory[] = [
+    'all',
+    'images',
+    'videos',
+    'documents',
+    'audio',
+    'other',
+  ];
+  let category: FileCategory = 'all';
+  if (query.category !== undefined && query.category !== '') {
+    if (
+      typeof query.category !== 'string' ||
+      !allowedCategories.includes(query.category as FileCategory)
+    ) {
+      throw new AppError(
+        `category must be one of: ${allowedCategories.join(', ')}`,
+        400,
+        'INVALID_QUERY_PARAM',
+      );
+    }
+    category = query.category as FileCategory;
+  }
+
   return {
     page,
     limit,
     ...(folderId !== undefined ? { folderId } : {}),
+    category,
     ...(search !== undefined ? { search } : {}),
     sortBy,
     sortOrder,

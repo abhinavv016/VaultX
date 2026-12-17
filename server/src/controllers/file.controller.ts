@@ -4,7 +4,9 @@ import {
   createPresignedDownloadUrl,
   deleteFileAndObject,
   getFileMetadataById,
+  getUserStorageSummary,
   listUserFiles,
+  moveUserFile,
   renameUserFile,
   requestPresignedUploadUrl,
 } from '../services/file.service.js';
@@ -15,6 +17,7 @@ import type {
   PaginatedFilesResponse,
   SerializedFileMetadata,
   UploadUrlResponse,
+  UserStorageSummary,
 } from '../types/file.types.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -22,6 +25,7 @@ import { assertValidUuid } from '../validators/common.validator.js';
 import {
   validateCompleteUploadRequest,
   validateListFilesQuery,
+  validateMoveFileRequest,
   validateRenameFileRequest,
   validateUploadUrlRequest,
 } from '../validators/file.validator.js';
@@ -122,6 +126,42 @@ export const createFileController = (storage?: TigrisStorageService) => ({
       success: true,
       message: 'File renamed successfully',
       data: updated,
+      timestamp: new Date().toISOString(),
+    };
+
+    res.status(200).json(response);
+  }),
+
+  getSummary: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.authUser) {
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+    }
+
+    const summary = await getUserStorageSummary(req.authUser.id);
+
+    const response: ApiResponse<UserStorageSummary> = {
+      success: true,
+      message: 'Storage summary retrieved successfully',
+      data: summary,
+      timestamp: new Date().toISOString(),
+    };
+
+    res.status(200).json(response);
+  }),
+
+  moveFile: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.authUser) {
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+    }
+
+    const fileId = assertValidUuid(req.params.fileId, 'fileId');
+    const { folderId } = validateMoveFileRequest(req.body);
+    const moved = await moveUserFile(fileId, req.authUser.id, folderId);
+
+    const response: ApiResponse<SerializedFileMetadata> = {
+      success: true,
+      message: 'File moved successfully',
+      data: moved,
       timestamp: new Date().toISOString(),
     };
 

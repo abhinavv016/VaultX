@@ -5,6 +5,7 @@ import { formatBytes } from '@/utils/formatters';
 
 interface FileUploaderProps {
   queue: UploadQueueItem[];
+  destinationLabel?: string;
   onSelectFiles: (files: FileList | File[]) => void;
   onCancelUpload: (localId: string) => void;
   onRetryUpload: (localId: string) => void;
@@ -31,6 +32,7 @@ const STATUS_LABEL: Record<UploadQueueItem['status'], string> = {
 
 export const FileUploader = ({
   queue,
+  destinationLabel = 'My Drive',
   onSelectFiles,
   onCancelUpload,
   onRetryUpload,
@@ -90,8 +92,8 @@ export const FileUploader = ({
         <div>
           <h2 className="text-base font-semibold text-white">Upload Files</h2>
           <p className="mt-0.5 text-xs text-slate-400">
-            Direct browser-to-Tigris presigned upload (max{' '}
-            {Math.round(MAX_UPLOAD_SIZE_BYTES / (1024 * 1024))} MB per file).
+            Destination: <span className="font-medium text-sky-300">{destinationLabel}</span> &bull;
+            Max {Math.round(MAX_UPLOAD_SIZE_BYTES / (1024 * 1024))} MB per file
           </p>
         </div>
 
