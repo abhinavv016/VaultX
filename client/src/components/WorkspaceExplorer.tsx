@@ -33,7 +33,7 @@ interface WorkspaceExplorerProps {
   onSelectSection: (section: WorkspaceSection) => void;
   onOpenFolder: (folderId: string | null) => void;
   onNewFolder: () => void;
-  onOpenUploader: () => void;
+  onClearSearch: () => void;
   onRenameFolder: (folder: FolderMetadata) => void;
   onMoveFolder: (folder: FolderMetadata) => void;
   onDeleteFolder: (folder: FolderMetadata) => void;
@@ -77,7 +77,7 @@ export const WorkspaceExplorer = ({
   onSelectSection,
   onOpenFolder,
   onNewFolder,
-  onOpenUploader,
+  onClearSearch,
   onRenameFolder,
   onMoveFolder,
   onDeleteFolder,
@@ -94,6 +94,8 @@ export const WorkspaceExplorer = ({
   const showFolders = section === 'drive';
   const showOverviewStrip =
     (section === 'drive' && currentFolderId === null) || section === 'all-files';
+  const parentFolderId =
+    breadcrumbs.length > 1 ? (breadcrumbs[breadcrumbs.length - 2]?.id ?? null) : null;
 
   return (
     <div className="space-y-6">
@@ -331,25 +333,84 @@ export const WorkspaceExplorer = ({
                 </p>
                 <p className="mt-1 max-w-md text-xs text-slate-400">
                   {search
-                    ? 'Try adjusting your search query or switching categories.'
-                    : 'Upload files directly to Tigris or organize your drive with folders.'}
+                    ? 'Try adjusting your search query, clearing the filter, or switching categories.'
+                    : section === 'drive' && currentFolderId !== null
+                      ? 'Drop files in the upload box above, create a subfolder, or navigate back.'
+                      : section === 'drive'
+                        ? 'Drop files in the upload box above, or organize your workspace with folders.'
+                        : 'No files found in this view yet. Drop files in the upload box above or browse My Drive.'}
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={onOpenUploader}
-                    className="cursor-pointer rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-                  >
-                    Upload Files
-                  </button>
-                  {section === 'drive' && (
-                    <button
-                      type="button"
-                      onClick={onNewFolder}
-                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                    >
-                      New Folder
-                    </button>
+                <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                  {search ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onClearSearch}
+                        className="cursor-pointer rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                      >
+                        Clear Search
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFolder(null)}
+                        className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                      >
+                        Back to My Drive
+                      </button>
+                    </>
+                  ) : section === 'drive' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onNewFolder}
+                        className="cursor-pointer rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                      >
+                        New Folder
+                      </button>
+                      {currentFolderId !== null && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenFolder(parentFolderId)}
+                          className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                        >
+                          {breadcrumbs.length > 1 ? 'Parent Folder' : 'Back to My Drive'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectSection('all-files')}
+                        className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                      >
+                        View All Files
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFolder(null)}
+                        className="cursor-pointer rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                      >
+                        Back to My Drive
+                      </button>
+                      {section !== 'all-files' ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSection('all-files')}
+                          className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                        >
+                          View All Files
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onRefresh}
+                          className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                        >
+                          Refresh
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

@@ -7,6 +7,7 @@ interface FileUploaderProps {
   queue: UploadQueueItem[];
   destinationLabel?: string;
   onSelectFiles: (files: FileList | File[]) => void;
+  onOpenFilePicker?: () => void;
   onCancelUpload: (localId: string) => void;
   onRetryUpload: (localId: string) => void;
   onClearFinished: () => void;
@@ -34,6 +35,7 @@ export const FileUploader = ({
   queue,
   destinationLabel = 'My Drive',
   onSelectFiles,
+  onOpenFilePicker,
   onCancelUpload,
   onRetryUpload,
   onClearFinished,
@@ -72,6 +74,10 @@ export const FileUploader = ({
   };
 
   const openFilePicker = () => {
+    if (onOpenFilePicker) {
+      onOpenFilePicker();
+      return;
+    }
     inputRef.current?.click();
   };
 
@@ -97,7 +103,7 @@ export const FileUploader = ({
           </p>
         </div>
 
-        <div>
+        {!onOpenFilePicker && (
           <input
             ref={inputRef}
             type="file"
@@ -106,14 +112,7 @@ export const FileUploader = ({
             className="hidden"
             aria-label="Select files to upload"
           />
-          <button
-            type="button"
-            onClick={openFilePicker}
-            className="cursor-pointer rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400"
-          >
-            Select Files
-          </button>
-        </div>
+        )}
       </div>
 
       <div

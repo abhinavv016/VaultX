@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DriveSidebar, type WorkspaceSection } from '@/components/DriveSidebar';
 import { DriveTopBar } from '@/components/DriveTopBar';
@@ -52,6 +52,7 @@ export const DashboardPage = () => {
   const { data: dbUser } = useCurrentUser();
   const { data: summary } = useFileSummary();
 
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const [section, setSection] = useState<WorkspaceSection>('drive');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -132,6 +133,18 @@ export const DashboardPage = () => {
   const moveFileMutation = useMoveFile(notify);
   const deleteFileMutation = useDeleteFile(notify);
   const downloadFileMutation = useDownloadFile(notify);
+
+  const openFilePicker = () => {
+    uploadInputRef.current?.click();
+  };
+
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files && event.target.files.length > 0) {
+      setShowUploader(true);
+      enqueueFiles(event.target.files);
+      event.target.value = '';
+    }
+  };
 
   const handleSelectSection = (nextSection: WorkspaceSection) => {
     setSection(nextSection);
@@ -233,13 +246,22 @@ export const DashboardPage = () => {
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-slate-100">
+      <input
+        ref={uploadInputRef}
+        type="file"
+        multiple
+        onChange={handleFileInputChange}
+        className="hidden"
+        aria-label="Select files to upload"
+      />
+
       <DriveSidebar
         activeSection={section}
         isOpenMobile={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
         onSelectSection={handleSelectSection}
         onNewFolder={() => setPromptModal({ kind: 'create-folder' })}
-        onUploadClick={() => setShowUploader(true)}
+        onUploadClick={openFilePicker}
         dbUser={dbUser}
         summary={summary}
       />
@@ -263,6 +285,7 @@ export const DashboardPage = () => {
               queue={queue}
               destinationLabel={currentFolderName}
               onSelectFiles={enqueueFiles}
+              onOpenFilePicker={openFilePicker}
               onCancelUpload={cancelUpload}
               onRetryUpload={retryUpload}
               onClearFinished={clearFinished}
@@ -290,7 +313,11 @@ export const DashboardPage = () => {
             onSelectSection={handleSelectSection}
             onOpenFolder={handleOpenFolder}
             onNewFolder={() => setPromptModal({ kind: 'create-folder' })}
-            onOpenUploader={() => setShowUploader(true)}
+            onClearSearch={() => {
+              setSearchInput('');
+              setDebouncedSearch('');
+              setPage(1);
+            }}
             onRenameFolder={(folder) => setPromptModal({ kind: 'rename-folder', folder })}
             onMoveFolder={(folder) => setMoveModal({ kind: 'folder', folder })}
             onDeleteFolder={(folder) => setDeleteModal({ kind: 'folder', folder })}

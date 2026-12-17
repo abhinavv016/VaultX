@@ -2,10 +2,10 @@ import type { FileCategory } from '@/types/api';
 import { getFileCategoryFromMime } from '@/utils/fileCategory';
 
 const CATEGORY_STYLE: Record<Exclude<FileCategory, 'all'>, { bg: string; text: string }> = {
-  images: { bg: 'bg-emerald-500/15 ring-emerald-500/30', text: 'text-emerald-400' },
-  videos: { bg: 'bg-violet-500/15 ring-violet-500/30', text: 'text-violet-400' },
-  documents: { bg: 'bg-sky-500/15 ring-sky-500/30', text: 'text-sky-400' },
-  audio: { bg: 'bg-amber-500/15 ring-amber-500/30', text: 'text-amber-400' },
+  images: { bg: 'bg-indigo-500/15 ring-indigo-400/30', text: 'text-indigo-300' },
+  videos: { bg: 'bg-rose-500/15 ring-rose-500/30', text: 'text-rose-300' },
+  documents: { bg: 'bg-sky-500/15 ring-sky-500/30', text: 'text-sky-300' },
+  audio: { bg: 'bg-amber-500/15 ring-amber-500/30', text: 'text-amber-300' },
   other: { bg: 'bg-slate-700/40 ring-slate-600/40', text: 'text-slate-300' },
 };
 

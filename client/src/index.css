@@ -1,1 +1,40 @@
 @import 'tailwindcss';
+
+@theme {
+  /* Deep Charcoal & Nordic Slate surface scale */
+  --color-slate-50: #f4f8f9;
+  --color-slate-100: #eaf1f3;
+  --color-slate-200: #d5e0e4;
+  --color-slate-300: #aebec5;
+  --color-slate-400: #8296a0;
+  --color-slate-500: #60737d;
+  --color-slate-600: #42515a;
+  --color-slate-700: #2b3840;
+  --color-slate-800: #1c262d;
+  --color-slate-900: #10171c;
+  --color-slate-950: #080d10;
+
+  /* Refined Glacier Mint & Seafoam Teal accent scale */
+  --color-sky-50: #f0fdfa;
+  --color-sky-100: #ccfbf1;
+  --color-sky-200: #99f6e4;
+  --color-sky-300: #5eead4;
+  --color-sky-400: #2dd4bf;
+  --color-sky-500: #20c4af;
+  --color-sky-600: #0d9488;
+  --color-sky-700: #0f766e;
+  --color-sky-800: #115e59;
+  --color-sky-900: #134e4a;
+  --color-sky-950: #072927;
+}
+
+@layer base {
+  ::selection {
+    background-color: rgb(45 212 191 / 0.28);
+    color: #f4f8f9;
+  }
+
+  body {
+    color-scheme: dark;
+  }
+}
